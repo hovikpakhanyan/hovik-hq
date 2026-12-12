@@ -101,6 +101,13 @@ const SHOWING_FIELDS = {
   note: longText(500)
 };
 
+const INQUIRY_FIELDS = {
+  name: text(120),
+  phone: text(40),
+  email: text(120),
+  note: longText(500)
+};
+
 const KIND_FIELDS = { listing: LISTING_FIELDS, task: TASK_FIELDS, note: NOTE_FIELDS };
 const KINDS = Object.keys(KIND_FIELDS);
 
@@ -151,6 +158,18 @@ export function showingPreflight(args) {
   const result = clean(SHOWING_FIELDS, args, []);
   if (!result.ok) return result;
   if (!Object.keys(result.data).length) return { ok: false, error_code: 'empty_showing' };
+  result.data.added_at = new Date().toISOString();
+  return result;
+}
+
+export function inquiryPreflight(args) {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) {
+    return { ok: false, error_code: 'invalid_payload' };
+  }
+  const bad = forbiddenKey(args);
+  if (bad) return { ok: false, error_code: 'forbidden_field', field: bad };
+  const result = clean(INQUIRY_FIELDS, args, ['name']);
+  if (!result.ok) return result;
   result.data.added_at = new Date().toISOString();
   return result;
 }

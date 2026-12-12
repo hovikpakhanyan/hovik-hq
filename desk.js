@@ -71,6 +71,7 @@
       mls: data.mls || '',
       closed_on: null,
       showings: Array.isArray(data.showings) ? data.showings : [],
+      inquiries: Array.isArray(data.inquiries) ? data.inquiries : [],
       source: 'On file'
     };
   }

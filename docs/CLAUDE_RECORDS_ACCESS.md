@@ -23,8 +23,10 @@ plain key. Nothing in this change applies the migration or connects Claude.
     net_est in dollars, note, terms, mls; tasks take subject, note, priority,
     completed, completed_at; notes take name and body.
   - `add_showing` (`records.write`): appends `{date, time, attendee, note,
-    added_at}` to the listing's `data.showings` list, which the record detail
-    panel now renders.
+    added_at}` to the listing's `data.showings` list.
+  - `add_inquiry` (`records.write`): appends `{name, phone, email, note,
+    added_at}` to the listing's `data.inquiries` list — people who inquired,
+    with contact info. The record detail panel renders both lists.
 - Consent page: shows the client name and, for records scopes, says plainly
   that writes save directly.
 
@@ -34,7 +36,7 @@ records scopes. Publisher keys are unchanged and can never call records tools.
 ## Apply
 
 1. Apply `supabase/migrations/20261211200000_records_access.sql` to project
-   `zjsvrfudkigjvvhlehdh`.
+   `zjsvrfudkigjvvhlehdh`, then `supabase/migrations/20261211210000_listing_inquiries.sql`.
 2. Deploy the code (push to main auto-deploys). No Netlify environment change
    is needed.
 3. Add an owner code for the owner to type at the consent page: insert its
@@ -63,6 +65,7 @@ records scopes. Publisher keys are unchanged and can never call records tools.
 - Roll back the objects:
 
 ```sql
+drop function if exists hq_private.inquiry_add(uuid, jsonb);
 drop function if exists hq_private.showing_add(uuid, jsonb);
 drop function if exists hq_private.record_update(text, uuid, jsonb);
 drop function if exists hq_private.record_create(text, jsonb);

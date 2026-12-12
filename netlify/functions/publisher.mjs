@@ -184,7 +184,8 @@ async function route(req) {
         recordList: (kind) => getStore().query('select hq_private.record_list($1::text) as result', [kind]).then((r) => r.rows[0].result),
         recordCreate: (kind, data) => getStore().query('select hq_private.record_create($1::text, $2::jsonb) as result', [kind, JSON.stringify(data)]).then((r) => r.rows[0].result),
         recordUpdate: (kind, id, patch) => getStore().query('select hq_private.record_update($1::text, $2::uuid, $3::jsonb) as result', [kind, id, JSON.stringify(patch)]).then((r) => r.rows[0].result),
-        showingAdd: (id, showing) => getStore().query('select hq_private.showing_add($1::uuid, $2::jsonb) as result', [id, JSON.stringify(showing)]).then((r) => r.rows[0].result)
+        showingAdd: (id, showing) => getStore().query('select hq_private.showing_add($1::uuid, $2::jsonb) as result', [id, JSON.stringify(showing)]).then((r) => r.rows[0].result),
+        inquiryAdd: (id, inquiry) => getStore().query('select hq_private.inquiry_add($1::uuid, $2::jsonb) as result', [id, JSON.stringify(inquiry)]).then((r) => r.rows[0].result)
       },
       body: taken.raw,
       authorization: req.headers.get('authorization') || ''

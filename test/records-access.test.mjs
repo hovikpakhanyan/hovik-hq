@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createIssuer, createMemoryStore, hashToken } from '../publisher/oauth.mjs';
 import { handleMcp } from '../publisher/mcp.mjs';
-import { recordPreflight, showingPreflight } from '../publisher/records.mjs';
+import { recordPreflight, showingPreflight, inquiryPreflight } from '../publisher/records.mjs';
 
 const CHALLENGE = createHash('sha256').update('verifier-value').digest('base64url');
 
@@ -26,7 +26,8 @@ function dbStub(log) {
     recordList: (kind) => { log.push(['list', kind]); return { ok: true, kind, count: 0, records: [] }; },
     recordCreate: (kind, data) => { log.push(['create', kind, data]); return { ok: true, kind, id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', record: { data } }; },
     recordUpdate: (kind, id, patch) => { log.push(['update', kind, id, patch]); return { ok: true, kind, id, record: { data: patch } }; },
-    showingAdd: (id, showing) => { log.push(['showing', id, showing]); return { ok: true, id, record: {} }; }
+    showingAdd: (id, showing) => { log.push(['showing', id, showing]); return { ok: true, id, record: {} }; },
+    inquiryAdd: (id, inquiry) => { log.push(['inquiry', id, inquiry]); return { ok: true, id, record: {} }; }
   };
 }
 
@@ -170,6 +171,16 @@ test('records tools work for a records token and never for research or key sessi
   });
   assert.equal(showing.body.result.isError, false);
   assert.equal(log[3][2].added_at !== undefined, true);
+  const inquiry = await call(issuer, db, claude.token, 'add_inquiry', {
+    listing_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', name: 'Daniel Moore', phone: '818-555-0100', note: 'asked about the barn'
+  });
+  assert.equal(inquiry.body.result.isError, false);
+  assert.deepEqual(log[4][1], 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa');
+  assert.equal(log[4][2].name, 'Daniel Moore');
+  const noName = await call(issuer, db, claude.token, 'add_inquiry', {
+    listing_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', phone: '818-555-0100'
+  });
+  assert.equal(JSON.parse(noName.body.result.content[0].text).error_code, 'missing_field');
   // Unknown and forbidden fields never reach the database.
   const bad = await call(issuer, db, claude.token, 'create_task', { subject: 'x', owner_id: 'me' });
   assert.equal(JSON.parse(bad.body.result.content[0].text).error_code, 'forbidden_field');
@@ -203,4 +214,6 @@ test('record preflight shapes', () => {
   assert.equal(showing.error_code, 'invalid_field');
   assert.equal(showingPreflight({}).error_code, 'empty_showing');
   assert.equal(showingPreflight({ attendee: 'Mo' }).ok, true);
+  assert.equal(inquiryPreflight({ name: 'Sam', email: 'sam@example.com' }).ok, true);
+  assert.equal(inquiryPreflight({ phone: '555' }).error_code, 'missing_field');
 });

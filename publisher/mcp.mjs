@@ -1,7 +1,7 @@
 import { preflight } from './validate.mjs';
 import { dealPreflight } from './deals.mjs';
 import { KEY_PREFIX, KEY_TOOLS } from './keys.mjs';
-import { recordPreflight, showingPreflight, validId, validKind } from './records.mjs';
+import { recordPreflight, showingPreflight, inquiryPreflight, validId, validKind } from './records.mjs';
 
 const TOOLS = [
   {
@@ -165,6 +165,23 @@ const RECORD_TOOLS = [
         note: { type: 'string' }
       }
     }
+  },
+  {
+    name: 'add_inquiry',
+    scope: 'records.write',
+    description: 'Store one person who inquired about a listing, with their contact info, on that listing. Saves directly; no approval step.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['listing_id', 'name'],
+      properties: {
+        listing_id: { type: 'string', description: 'The listing record id.' },
+        name: { type: 'string', description: 'Who inquired.' },
+        phone: { type: 'string' },
+        email: { type: 'string' },
+        note: { type: 'string' }
+      }
+    }
   }
 ];
 
@@ -255,6 +272,13 @@ export async function handleMcp({ auth, db, body, authorization }) {
         const gate = showingPreflight({ date: args.date, time: args.time, attendee: args.attendee, note: args.note });
         if (!gate.ok) return done(gate);
         return done(await db.showingAdd(listingId, gate.data));
+      }
+      if (name === 'add_inquiry') {
+        const listingId = validId(args.listing_id);
+        if (!listingId) return done({ ok: false, error_code: 'bad_id' });
+        const gate = inquiryPreflight({ name: args.name, phone: args.phone, email: args.email, note: args.note });
+        if (!gate.ok) return done(gate);
+        return done(await db.inquiryAdd(listingId, gate.data));
       }
       const kind = RECORD_KIND[name];
       const mode = name.startsWith('create_') ? 'create' : 'update';

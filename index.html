@@ -1240,6 +1240,16 @@ function openRecord(key) {
       return '<div>' + (when || 'Showing') + who + note + '</div>';
     }).join('');
   }
+  const inquiriesWrap = document.getElementById('detail-inquiries-wrap');
+  const inquiries = Array.isArray(rec.inquiries) ? rec.inquiries : [];
+  if (inquiriesWrap) {
+    inquiriesWrap.hidden = !inquiries.length;
+    document.getElementById('detail-inquiries').innerHTML = inquiries.map(p => {
+      const contact = [esc(p.phone || ''), esc(p.email || '')].filter(Boolean).join(' · ');
+      const note = p.note ? ' — ' + esc(p.note) : '';
+      return '<div>' + esc(p.name || 'Inquiry') + (contact ? ' (' + contact + ')' : '') + note + '</div>';
+    }).join('');
+  }
   document.getElementById('detail-ovl').classList.add('open');
 }
 function closeDetail() { document.getElementById('detail-ovl').classList.remove('open'); }
@@ -2072,6 +2082,7 @@ boot();
     </div>
     <div class="detail-grid" id="detail-grid"></div>
     <div class="detail-note" id="detail-showings-wrap" hidden><div class="k">Showings</div><div class="v" id="detail-showings"></div></div>
+    <div class="detail-note" id="detail-inquiries-wrap" hidden><div class="k">Inquiries</div><div class="v" id="detail-inquiries"></div></div>
     <div class="detail-note"><div class="k">Details / next steps</div><div class="v" id="detail-note"></div></div>
   </div>
 </div>
