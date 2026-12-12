@@ -70,6 +70,7 @@
       terms: data.terms || '',
       mls: data.mls || '',
       closed_on: null,
+      showings: Array.isArray(data.showings) ? data.showings : [],
       source: 'On file'
     };
   }

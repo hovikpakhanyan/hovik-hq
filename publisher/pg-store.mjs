@@ -74,6 +74,18 @@ export function createPgStore(connectionString, options = {}) {
       const { rows } = await pool.query('select hq_private.publisher_key_revoke($1::uuid) as ok', [id]);
       return rows[0].ok === true;
     },
+    async clientRegister(row) {
+      const { rows } = await pool.query('select hq_private.oauth_client_register($1, $2, $3, $4) as result', [row.clientId, row.clientName || '', row.redirectUris, row.scopes]);
+      return rows[0].result;
+    },
+    async clientGet(clientId) {
+      const { rows } = await pool.query('select * from hq_private.oauth_client_get($1)', [clientId]);
+      return rows[0] || null;
+    },
+    async ownerCodeCheck(hash) {
+      const { rows } = await pool.query('select hq_private.owner_code_check($1) as ok', [hash]);
+      return !!(rows[0] && rows[0].ok === true);
+    },
     async query(sql, params) {
       return pool.query(sql, params);
     },

@@ -1229,6 +1229,17 @@ function openRecord(key) {
   document.getElementById('detail-grid').innerHTML = items.map(it =>
     '<div class="detail-item"><div class="k">' + it[0] + '</div><div class="v' + (it[2] ? ' money' : '') + '">' + it[1] + '</div></div>').join('');
   document.getElementById('detail-note').innerHTML = rec.note ? esc(rec.note) : '<span style="color:var(--text-muted)">No notes on file.</span>';
+  const showingsWrap = document.getElementById('detail-showings-wrap');
+  const showings = Array.isArray(rec.showings) ? rec.showings : [];
+  if (showingsWrap) {
+    showingsWrap.hidden = !showings.length;
+    document.getElementById('detail-showings').innerHTML = showings.map(s => {
+      const when = [esc(s.date || ''), esc(s.time || '')].filter(Boolean).join(' ');
+      const who = s.attendee ? ' with ' + esc(s.attendee) : '';
+      const note = s.note ? ' — ' + esc(s.note) : '';
+      return '<div>' + (when || 'Showing') + who + note + '</div>';
+    }).join('');
+  }
   document.getElementById('detail-ovl').classList.add('open');
 }
 function closeDetail() { document.getElementById('detail-ovl').classList.remove('open'); }
@@ -2060,6 +2071,7 @@ boot();
       <button class="detail-close" onclick="closeDetail()">ESC</button>
     </div>
     <div class="detail-grid" id="detail-grid"></div>
+    <div class="detail-note" id="detail-showings-wrap" hidden><div class="k">Showings</div><div class="v" id="detail-showings"></div></div>
     <div class="detail-note"><div class="k">Details / next steps</div><div class="v" id="detail-note"></div></div>
   </div>
 </div>

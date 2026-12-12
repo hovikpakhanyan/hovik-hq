@@ -9,16 +9,24 @@ export function consentPage(fields) {
   const hidden = names.map((name) =>
     `<input type="hidden" name="${name}" value="${escapeHtml(fields[name] || '')}">`
   ).join('');
+  const scopes = String(fields.scope || '').split(/\s+/).filter(Boolean);
+  const records = scopes.some((s) => s.startsWith('records.'));
+  const title = records ? 'Allow HQ records access' : 'Allow HQ research';
+  const client = fields.client_name ? `<p>Client: ${escapeHtml(fields.client_name)}</p>` : '';
+  const what = records
+    ? '<p>The redirect below is the only destination this consent will use. Approving it lets that client read, create, and update HQ listings, tasks, and notes, and add showings to a listing. Writes save directly, with no further approval step.</p>'
+    : '<p>The redirect below is the only destination this consent will use. Approving it lets that client publish research notes, publish listing, pipeline, and escrow records, and read publication status.</p>';
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
-<title>Allow HQ research</title>
+<title>${escapeHtml(title)}</title>
 </head>
 <body>
-<h1>Allow HQ research publishing</h1>
-<p>The redirect below is the only destination this consent will use. Approving it lets that client publish research notes, publish listing, pipeline, and escrow records, and read publication status.</p>
+<h1>${escapeHtml(title)}</h1>
+${client}
+${what}
 <p>This does not approve trades, messages, deletes, credential changes, or any other action.</p>
 <p>Redirect: ${escapeHtml(fields.redirect_uri || '')}</p>
 <p>Scopes: ${escapeHtml(fields.scope || '')}</p>

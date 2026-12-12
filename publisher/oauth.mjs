@@ -18,6 +18,12 @@ function same(a, b) {
 }
 
 const ALLOWED_SCOPES = ['research.publish', 'research.status.read'];
+// Records scopes are only ever granted to dynamically registered clients
+// (the claude.ai connector). The static env client stays research-only.
+const RECORDS_SCOPES = ['records.read', 'records.write'];
+const ALL_SCOPES = [...ALLOWED_SCOPES, ...RECORDS_SCOPES];
+// The only redirect URIs a dynamically registered client may hold.
+const DCR_REDIRECTS = ['https://claude.ai/api/mcp/auth_callback', 'https://claude.com/api/mcp/auth_callback'];
 const ACCESS_MS = 10 * 60 * 1000;
 const REFRESH_MS = 14 * 24 * 3600 * 1000;
 const CODE_MS = 60 * 1000;
@@ -30,6 +36,8 @@ export function createMemoryStore() {
   const families = new Map();
   const hits = new Map();
   const keys = new Map();
+  const clients = new Map();
+  const ownerCodes = new Map();
   function kill(familyId) {
     const family = families.get(familyId);
     if (family) family.revoked = true;
@@ -118,8 +126,26 @@ export function createMemoryStore() {
       }
       return false;
     },
-    // Test helper: expire or inspect rows without exposing them to callers.
-    _keys: keys
+    async clientRegister(row) {
+      clients.set(row.clientId, {
+        client_id: row.clientId,
+        client_name: row.clientName || '',
+        redirect_uris: [...row.redirectUris],
+        scopes: [...row.scopes]
+      });
+      return { ok: true, client_id: row.clientId };
+    },
+    async clientGet(clientId) {
+      return clients.get(clientId) || null;
+    },
+    async ownerCodeCheck(hash) {
+      const row = ownerCodes.get(hash);
+      return !!(row && !row.revoked_at);
+    },
+    // Test helpers: expire or inspect rows without exposing them to callers.
+    _keys: keys,
+    _clients: clients,
+    _ownerCodes: ownerCodes
   };
 }
 
@@ -140,8 +166,9 @@ export function createIssuer(options) {
       response_types_supported: ['code'],
       grant_types_supported: ['authorization_code', 'refresh_token'],
       code_challenge_methods_supported: ['S256'],
-      scopes_supported: ALLOWED_SCOPES,
-      token_endpoint_auth_methods_supported: ['none']
+      scopes_supported: ALL_SCOPES,
+      token_endpoint_auth_methods_supported: ['none'],
+      registration_endpoint: origin + '/oauth/register'
     };
   }
 
@@ -150,6 +177,7 @@ export function createIssuer(options) {
     token: options.limits?.token ?? 60,
     keys: options.limits?.keys ?? 20,
     keyFail: options.limits?.keyFail ?? 60,
+    register: options.limits?.register ?? 10,
     windowSeconds: options.limits?.windowSeconds ?? 600
   };
   const origin = String(resource || '').replace(/\/$/, '');
@@ -158,42 +186,110 @@ export function createIssuer(options) {
     return {
       resource: origin + '/mcp',
       authorization_servers: [origin],
-      scopes_supported: ALLOWED_SCOPES,
+      scopes_supported: ALL_SCOPES,
       bearer_methods_supported: ['header']
     };
   }
 
-  function challenge(error = 'invalid_token', scope = ALLOWED_SCOPES.join(' ')) {
+  function challenge(error = 'invalid_token', scope = ALL_SCOPES.join(' ')) {
     return `Bearer error="${error}", resource_metadata="${origin}/.well-known/oauth-protected-resource", scope="${scope}"`;
   }
 
-  function checkRequest(input) {
-    if (!bootstrap) return { error: 'server_unconfigured', status: 503 };
+  // The static env client, or one registered through /oauth/register. Returns
+  // null for anything else.
+  async function resolveClient(id) {
+    if (!id) return null;
+    if (id === clientId) {
+      return { id, name: '', redirectUris: [...redirectUris], scopes: [...ALLOWED_SCOPES] };
+    }
+    if (!store.clientGet) return null;
+    const row = await store.clientGet(id);
+    if (!row) return null;
+    return {
+      id: row.client_id,
+      name: row.client_name || '',
+      redirectUris: Array.isArray(row.redirect_uris) ? row.redirect_uris : [],
+      scopes: Array.isArray(row.scopes) ? row.scopes : []
+    };
+  }
+
+  async function checkRequest(input) {
+    if (!bootstrap && !store.ownerCodeCheck) return { error: 'server_unconfigured', status: 503 };
     if (input.response_type && input.response_type !== 'code') return { error: 'unsupported_response_type', status: 400 };
-    if (input.client_id !== clientId) return { error: 'unauthorized_client', status: 400 };
-    if (!redirectUris.has(input.redirect_uri)) return { error: 'invalid_redirect', status: 400 };
+    const client = await resolveClient(input.client_id);
+    if (!client) return { error: 'unauthorized_client', status: 400 };
+    if (!client.redirectUris.includes(input.redirect_uri)) return { error: 'invalid_redirect', status: 400 };
     if (input.code_challenge_method !== 'S256' || !/^[A-Za-z0-9_-]{43,128}$/.test(String(input.code_challenge || ''))) {
       return { error: 'invalid_request', status: 400 };
     }
+    // Requested scopes narrow the client's grant; scopes the client may not
+    // hold are dropped. With no scope parameter the client gets its full set.
     const requested = String(input.scope || '').split(/\s+/).filter(Boolean);
-    if (!requested.length || requested.some((s) => !ALLOWED_SCOPES.includes(s))) return { error: 'invalid_scope', status: 400 };
+    const effective = requested.length ? requested.filter((s) => client.scopes.includes(s)) : [...client.scopes];
+    if (!effective.length) return { error: 'invalid_scope', status: 400 };
     if (input.state && /[\u0000-\u001f\u007f]/.test(String(input.state))) return { error: 'invalid_request', status: 400 };
-    return { ok: true, requested };
+    return { ok: true, client, requested: effective };
   }
 
-  function consent(input) {
-    const gate = checkRequest(input);
+  async function consent(input) {
+    const gate = await checkRequest(input);
     if (!gate.ok) return gate;
     return {
       html: consentPage({
         response_type: 'code',
         client_id: input.client_id,
+        client_name: gate.client.name,
         redirect_uri: input.redirect_uri,
         code_challenge: input.code_challenge,
         code_challenge_method: 'S256',
         scope: gate.requested.join(' '),
         state: input.state || ''
       })
+    };
+  }
+
+  // RFC 7591 dynamic client registration. Only the Claude callback URLs are
+  // accepted and every registered client carries exactly the records scopes.
+  // A registration grants nothing by itself: every token still needs the
+  // owner code at the consent page.
+  async function register(input) {
+    const meta = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+    if (!(await limited('register', 'dcr'))) return { error: 'rate_limited', status: 429 };
+    const uris = Array.isArray(meta.redirect_uris) ? meta.redirect_uris : [];
+    if (!uris.length || uris.length > 3 || uris.some((u) => !DCR_REDIRECTS.includes(u))) {
+      return { error: 'invalid_client_metadata', status: 400 };
+    }
+    const grants = meta.grant_types === undefined ? ['authorization_code', 'refresh_token'] : meta.grant_types;
+    if (!Array.isArray(grants) || !grants.includes('authorization_code')
+        || grants.some((g) => !['authorization_code', 'refresh_token'].includes(g))) {
+      return { error: 'invalid_client_metadata', status: 400 };
+    }
+    if (meta.token_endpoint_auth_method !== undefined && meta.token_endpoint_auth_method !== 'none') {
+      return { error: 'invalid_client_metadata', status: 400 };
+    }
+    if (meta.response_types !== undefined
+        && (!Array.isArray(meta.response_types) || meta.response_types.some((r) => r !== 'code'))) {
+      return { error: 'invalid_client_metadata', status: 400 };
+    }
+    if (!store.clientRegister) return { error: 'temporarily_unavailable', status: 503 };
+    const name = typeof meta.client_name === 'string' ? meta.client_name.slice(0, 120) : '';
+    const id = 'hqc_' + b64url(randomBytes(24));
+    const saved = await store.clientRegister({
+      clientId: id, clientName: name, redirectUris: [...new Set(uris)], scopes: [...RECORDS_SCOPES]
+    });
+    if (!saved || !saved.ok) return { error: 'invalid_client_metadata', status: 400 };
+    return {
+      status: 201,
+      body: {
+        client_id: id,
+        client_name: name,
+        redirect_uris: [...new Set(uris)],
+        grant_types: ['authorization_code', 'refresh_token'],
+        response_types: ['code'],
+        token_endpoint_auth_method: 'none',
+        client_id_issued_at: Math.floor(Date.now() / 1000),
+        scope: RECORDS_SCOPES.join(' ')
+      }
     };
   }
 
@@ -204,16 +300,23 @@ export function createIssuer(options) {
     return specific && overall;
   }
 
+  // The env bootstrap code, or any unrevoked row in hq_private.owner_codes.
+  async function ownerCodeOk(presented) {
+    if (bootstrap && same(presented, bootstrap)) return true;
+    if (!store.ownerCodeCheck || !presented) return false;
+    return store.ownerCodeCheck(hashToken(presented));
+  }
+
   async function authorize(input) {
-    const gate = checkRequest(input);
+    const gate = await checkRequest(input);
     if (!gate.ok) return gate;
     if (!(await limited('authorize', input.client_id))) return { error: 'rate_limited', status: 429 };
-    if (!same(input.bootstrap || '', bootstrap)) return { error: 'access_denied', status: 401 };
+    if (!(await ownerCodeOk(String(input.bootstrap || '')))) return { error: 'access_denied', status: 401 };
     const requested = gate.requested;
     const code = b64url(randomBytes(32));
     await store.saveCode({
       hash: hashToken(code),
-      clientId,
+      clientId: gate.client.id,
       redirectUri: input.redirect_uri,
       challenge: input.code_challenge,
       scope: requested,
@@ -248,12 +351,15 @@ export function createIssuer(options) {
   }
 
   async function token(input) {
-    if (input.client_id !== clientId) return { error: 'unauthorized_client', status: 400 };
+    const client = await resolveClient(input.client_id);
+    if (!client) return { error: 'unauthorized_client', status: 400 };
     if (store.purge) await store.purge();
     if (!(await limited('token', input.client_id))) return { error: 'rate_limited', status: 429 };
     if (input.grant_type === 'authorization_code') {
       const row = await store.consumeCode(hashToken(input.code || ''));
-      if (!row || row.exp < Date.now() || row.redirectUri !== input.redirect_uri) return { error: 'invalid_grant', status: 400 };
+      if (!row || row.exp < Date.now() || row.clientId !== client.id || row.redirectUri !== input.redirect_uri) {
+        return { error: 'invalid_grant', status: 400 };
+      }
       const check = b64url(createHash('sha256').update(String(input.code_verifier || '')).digest());
       if (!same(check, row.challenge)) return { error: 'invalid_grant', status: 400 };
       return issue(row.scope, null);
@@ -308,11 +414,11 @@ export function createIssuer(options) {
     return ok ? null : { limited: true };
   }
 
-  // Owner gate for /publisher/keys: same rate limiting and exact compare as consent.
+  // Owner gate for /publisher/keys: same rate limiting and code check as consent.
   async function ownerGate(code) {
-    if (!bootstrap) return { error: 'server_unconfigured', status: 503 };
+    if (!bootstrap && !store.ownerCodeCheck) return { error: 'server_unconfigured', status: 503 };
     if (!(await limited('keys', 'owner'))) return { error: 'rate_limited', status: 429 };
-    if (!same(code || '', bootstrap)) return { error: 'access_denied', status: 401 };
+    if (!(await ownerCodeOk(String(code || '')))) return { error: 'access_denied', status: 401 };
     return { ok: true };
   }
 
@@ -333,5 +439,5 @@ export function createIssuer(options) {
     return store.keyRevoke ? store.keyRevoke(String(id)) : false;
   }
 
-  return { metadata, protectedResource, challenge, consent, authorize, token, introspect, revoke, introspectKey, ownerGate, issueKey, listKeys, revokeKey };
+  return { metadata, protectedResource, challenge, consent, authorize, token, introspect, revoke, introspectKey, ownerGate, issueKey, listKeys, revokeKey, register };
 }

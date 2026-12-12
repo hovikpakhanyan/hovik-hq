@@ -123,7 +123,7 @@ async function route(req) {
     const blocked = authorizeTransport(req.method, url.searchParams.has('bootstrap'));
     if (blocked) return json({ error: blocked.error }, blocked.status);
     if (req.method === 'GET') {
-      const view = issuer.consent(oauthFields(url.searchParams));
+      const view = await issuer.consent(oauthFields(url.searchParams));
       if (view.error) return json({ error: view.error }, view.status || 400);
       return new Response(view.html, {
         status: 200,
@@ -148,6 +148,15 @@ async function route(req) {
     }
     return json({ error: result.error }, result.status || 400);
   }
+  if (req.method === 'POST' && url.pathname === '/oauth/register') {
+    const taken = await takeBody(req);
+    if (taken.response) return taken.response;
+    let meta;
+    try { meta = JSON.parse(taken.raw || '{}'); }
+    catch { return json({ error: 'invalid_client_metadata' }, 400); }
+    const registered = await issuer.register(meta);
+    return json(registered.body || { error: registered.error }, registered.status || 201);
+  }
   if (req.method === 'POST' && url.pathname === '/oauth/token') {
     const taken = await takeBody(req);
     if (taken.response) return taken.response;
@@ -171,7 +180,11 @@ async function route(req) {
         status: (id) => getStore().query('select hq_private.research_status($1::uuid) as result', [id]).then((r) => r.rows[0].result),
         publishDeal: (payload) => getStore().query('select hq_private.publish_deal($1::jsonb) as result', [payload]).then((r) => r.rows[0].result),
         readResearch: ({ limit, symbol, runId }) => getStore().query('select hq_private.read_stock_research($1::int, $2::text, $3::uuid) as result', [limit, symbol, runId]).then((r) => r.rows[0].result),
-        dealStatus: (key) => getStore().query('select hq_private.deal_status($1::text) as result', [key]).then((r) => r.rows[0].result)
+        dealStatus: (key) => getStore().query('select hq_private.deal_status($1::text) as result', [key]).then((r) => r.rows[0].result),
+        recordList: (kind) => getStore().query('select hq_private.record_list($1::text) as result', [kind]).then((r) => r.rows[0].result),
+        recordCreate: (kind, data) => getStore().query('select hq_private.record_create($1::text, $2::jsonb) as result', [kind, JSON.stringify(data)]).then((r) => r.rows[0].result),
+        recordUpdate: (kind, id, patch) => getStore().query('select hq_private.record_update($1::text, $2::uuid, $3::jsonb) as result', [kind, id, JSON.stringify(patch)]).then((r) => r.rows[0].result),
+        showingAdd: (id, showing) => getStore().query('select hq_private.showing_add($1::uuid, $2::jsonb) as result', [id, JSON.stringify(showing)]).then((r) => r.rows[0].result)
       },
       body: taken.raw,
       authorization: req.headers.get('authorization') || ''

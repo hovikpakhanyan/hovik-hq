@@ -1,6 +1,7 @@
 import { preflight } from './validate.mjs';
 import { dealPreflight } from './deals.mjs';
 import { KEY_PREFIX, KEY_TOOLS } from './keys.mjs';
+import { recordPreflight, showingPreflight, validId, validKind } from './records.mjs';
 
 const TOOLS = [
   {
@@ -81,6 +82,98 @@ const READ_TOOL = {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// Records tools: read, create, and update the owner's listings, tasks, and
+// notes, and append showings to a listing. OAuth sessions only, never a
+// publisher key. Writes save directly; there is no approval step, per the
+// owner's instruction of 2026-12-11.
+const RECORD_FIELDS = {
+  listing: {
+    address: { type: 'string' },
+    status: { type: 'string' },
+    price: { type: 'number', description: 'Dollars, not cents.' },
+    net_est: { type: 'number', description: 'Estimated net, dollars.' },
+    note: { type: 'string' },
+    terms: { type: 'string' },
+    mls: { type: 'string' }
+  },
+  task: {
+    subject: { type: 'string' },
+    note: { type: 'string' },
+    priority: { type: 'string' },
+    completed: { type: 'boolean' },
+    completed_at: { type: ['string', 'null'] }
+  },
+  note: {
+    name: { type: 'string' },
+    body: { type: 'string' }
+  }
+};
+
+function recordTool(name, kind, mode, scope) {
+  const required = mode === 'update' ? ['id']
+    : kind === 'listing' ? ['address']
+    : kind === 'task' ? ['subject'] : ['body'];
+  return {
+    name,
+    scope,
+    description: mode === 'create'
+      ? `Create one HQ ${kind}. Saves directly; no approval step.`
+      : `Update one HQ ${kind} by id. Only the given fields change. Saves directly; no approval step.`,
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required,
+      properties: {
+        ...(mode === 'update' ? { id: { type: 'string', description: 'The record id.' } } : {}),
+        ...RECORD_FIELDS[kind]
+      }
+    }
+  };
+}
+
+const RECORD_TOOLS = [
+  {
+    name: 'list_records',
+    scope: 'records.read',
+    description: 'Read HQ records of one kind (listing, task, or note), newest ids included. Read-only.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind'],
+      properties: { kind: { enum: ['listing', 'task', 'note'] } }
+    }
+  },
+  recordTool('create_listing', 'listing', 'create', 'records.write'),
+  recordTool('update_listing', 'listing', 'update', 'records.write'),
+  recordTool('create_task', 'task', 'create', 'records.write'),
+  recordTool('update_task', 'task', 'update', 'records.write'),
+  recordTool('create_note', 'note', 'create', 'records.write'),
+  recordTool('update_note', 'note', 'update', 'records.write'),
+  {
+    name: 'add_showing',
+    scope: 'records.write',
+    description: 'Append one showing to a listing\'s showings list. Saves directly; no approval step.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['listing_id'],
+      properties: {
+        listing_id: { type: 'string', description: 'The listing record id.' },
+        date: { type: 'string', description: 'YYYY-MM-DD.' },
+        time: { type: 'string' },
+        attendee: { type: 'string', description: 'Who the showing is with.' },
+        note: { type: 'string' }
+      }
+    }
+  }
+];
+
+const RECORD_KIND = {
+  create_listing: 'listing', update_listing: 'listing',
+  create_task: 'task', update_task: 'task',
+  create_note: 'note', update_note: 'note'
+};
+
 function keyTools(scope) {
   return [...TOOLS, READ_TOOL].filter((tool) => KEY_TOOLS[tool.name] && scope.includes(KEY_TOOLS[tool.name]));
 }
@@ -126,14 +219,50 @@ export async function handleMcp({ auth, db, body, authorization }) {
     }) };
   }
   if (message.method === 'tools/list') {
-    return { status: 200, body: rpcResult(id, { tools: session.via === 'key' ? keyTools(session.scope) : TOOLS }) };
+    const tools = session.via === 'key'
+      ? keyTools(session.scope)
+      : [...TOOLS, ...RECORD_TOOLS.filter((tool) => session.scope.includes(tool.scope))];
+    return { status: 200, body: rpcResult(id, { tools }) };
   }
   if (message.method === 'tools/call') {
     const name = message.params && message.params.name;
     const args = (message.params && message.params.arguments) || {};
-    if (session.via === 'key' && !KEY_TOOLS[name] && TOOLS.some((tool) => tool.name === name)) {
-      // Deal, listing, pipeline, and escrow tools are never available to a key.
+    if (session.via === 'key' && !KEY_TOOLS[name] && (TOOLS.some((tool) => tool.name === name) || RECORD_TOOLS.some((tool) => tool.name === name))) {
+      // Deal, listing, task, note, pipeline, and escrow tools are never available to a key.
       return { status: 403, headers: { 'cache-control': 'no-store' }, body: rpcError(id, -32001, 'insufficient_scope') };
+    }
+    const recordToolCall = RECORD_TOOLS.find((tool) => tool.name === name);
+    if (recordToolCall) {
+      if (!session.scope.includes(recordToolCall.scope)) {
+        return {
+          status: 403,
+          headers: { 'www-authenticate': auth.challenge('insufficient_scope', recordToolCall.scope), 'cache-control': 'no-store' },
+          body: rpcError(id, -32001, 'insufficient_scope')
+        };
+      }
+      const done = (result) => ({
+        status: 200,
+        body: rpcResult(id, { isError: !result.ok, content: [{ type: 'text', text: JSON.stringify(result) }] })
+      });
+      if (name === 'list_records') {
+        const kind = validKind(args.kind);
+        if (!kind) return { status: 200, body: rpcResult(id, { isError: true, content: [{ type: 'text', text: JSON.stringify({ ok: false, error_code: 'bad_kind' }) }] }) };
+        return done(await db.recordList(kind));
+      }
+      if (name === 'add_showing') {
+        const listingId = validId(args.listing_id);
+        if (!listingId) return done({ ok: false, error_code: 'bad_id' });
+        const gate = showingPreflight({ date: args.date, time: args.time, attendee: args.attendee, note: args.note });
+        if (!gate.ok) return done(gate);
+        return done(await db.showingAdd(listingId, gate.data));
+      }
+      const kind = RECORD_KIND[name];
+      const mode = name.startsWith('create_') ? 'create' : 'update';
+      const { id: _drop, ...fields } = args;
+      if (mode === 'update' && !validId(args.id)) return done({ ok: false, error_code: 'bad_id' });
+      const gate = recordPreflight(kind, fields, mode);
+      if (!gate.ok) return done(gate);
+      return done(mode === 'create' ? await db.recordCreate(kind, gate.data) : await db.recordUpdate(kind, args.id, gate.data));
     }
     if (name === 'read_stock_research') {
       if (session.via !== 'key' || !session.scope.includes('research.read')) {

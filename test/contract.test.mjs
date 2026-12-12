@@ -71,7 +71,7 @@ test('mcp tool call without a token is not a publisher', async () => {
   const res = await handleMcp({ auth: issuer, db: { publish() { throw new Error('should not write'); } }, body: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'publish_stock_research', arguments: {} } }, authorization: '' });
   assert.equal(res.status, 401);
   assert.match(res.headers['www-authenticate'], /resource_metadata="https:\/\/p\.example\/\.well-known\/oauth-protected-resource"/);
-  assert.match(res.headers['www-authenticate'], /scope="research\.publish research\.status\.read"/);
+  assert.match(res.headers['www-authenticate'], /scope="research\.publish research\.status\.read records\.read records\.write"/);
   assert.equal(issuer.protectedResource().resource, 'https://p.example/mcp');
 });
 
@@ -83,7 +83,7 @@ test('authorize GET is a consent form and the owner code is not in it', async ()
     resource: 'https://publisher.example'
   });
   const challenge = createHash('sha256').update('verifier-value').digest('base64url');
-  const view = issuer.consent({
+  const view = await issuer.consent({
     response_type: 'code',
     client_id: 'hq-client',
     redirect_uri: 'https://connector.example/callback',

@@ -67,7 +67,7 @@ test('mcp without a bearer advertises protected-resource metadata', async () => 
   const header = res.headers.get('www-authenticate');
   assert.equal(res.status, 401);
   assert.match(header, /resource_metadata="https:\/\/hq\.hovikp\.com\/\.well-known\/oauth-protected-resource"/);
-  assert.match(header, /scope="research\.publish research\.status\.read"/);
+  assert.match(header, /scope="research\.publish research\.status\.read records\.read records\.write"/);
 });
 
 test('a database failure is a generic unavailable response', async () => {
