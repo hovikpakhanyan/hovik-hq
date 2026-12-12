@@ -140,9 +140,9 @@ test('oauth tokens keep working and do not see the key-only read tool', async ()
   assert.equal((await call(issuer, issued.access_token, 'read_stock_research')).status, 403);
 });
 
-test('owner gate is exact and rate limited', async () => {
+test('owner gate trims pasted codes and is rate limited', async () => {
   const { issuer } = setup({ keys: 2 });
-  assert.equal((await issuer.ownerGate('owner-bootstrap ')).status, 401);
-  assert.equal((await issuer.ownerGate('owner-bootstrap')).ok, true);
+  assert.equal((await issuer.ownerGate('owner-bootstrap ')).ok, true);
+  assert.equal((await issuer.ownerGate('owner-bootstrapx')).status, 401);
   assert.equal((await issuer.ownerGate('owner-bootstrap')).status, 429);
 });

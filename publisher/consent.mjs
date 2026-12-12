@@ -4,11 +4,12 @@ function escapeHtml(value) {
   })[ch]);
 }
 
-export function consentPage(fields) {
+export function consentPage(fields, errorText) {
   const names = ['response_type', 'client_id', 'redirect_uri', 'code_challenge', 'code_challenge_method', 'scope', 'state'];
   const hidden = names.map((name) =>
     `<input type="hidden" name="${name}" value="${escapeHtml(fields[name] || '')}">`
   ).join('');
+  const error = errorText ? `<p style="color:#b91c1c"><strong>${escapeHtml(errorText)}</strong></p>` : '';
   const scopes = String(fields.scope || '').split(/\s+/).filter(Boolean);
   const records = scopes.some((s) => s.startsWith('records.'));
   const title = records ? 'Allow HQ records access' : 'Allow HQ research';
@@ -25,6 +26,7 @@ export function consentPage(fields) {
 </head>
 <body>
 <h1>${escapeHtml(title)}</h1>
+${error}
 ${client}
 ${what}
 <p>This does not approve trades, messages, deletes, credential changes, or any other action.</p>

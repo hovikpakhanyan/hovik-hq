@@ -301,17 +301,34 @@ export function createIssuer(options) {
   }
 
   // The env bootstrap code, or any unrevoked row in hq_private.owner_codes.
+  // Presentation is trimmed: a pasted code often carries a stray space.
   async function ownerCodeOk(presented) {
-    if (bootstrap && same(presented, bootstrap)) return true;
-    if (!store.ownerCodeCheck || !presented) return false;
-    return store.ownerCodeCheck(hashToken(presented));
+    const code = String(presented || '').trim();
+    if (!code) return false;
+    if (bootstrap && same(code, bootstrap)) return true;
+    if (!store.ownerCodeCheck) return false;
+    return store.ownerCodeCheck(hashToken(code));
   }
 
   async function authorize(input) {
     const gate = await checkRequest(input);
     if (!gate.ok) return gate;
     if (!(await limited('authorize', input.client_id))) return { error: 'rate_limited', status: 429 };
-    if (!(await ownerCodeOk(String(input.bootstrap || '')))) return { error: 'access_denied', status: 401 };
+    if (!(await ownerCodeOk(input.bootstrap))) {
+      return {
+        error: 'access_denied', status: 401,
+        html: consentPage({
+          response_type: 'code',
+          client_id: input.client_id,
+          client_name: gate.client.name,
+          redirect_uri: input.redirect_uri,
+          code_challenge: input.code_challenge,
+          code_challenge_method: 'S256',
+          scope: gate.requested.join(' '),
+          state: input.state || ''
+        }, 'That owner code did not match. Check it and try again.')
+      };
+    }
     const requested = gate.requested;
     const code = b64url(randomBytes(32));
     await store.saveCode({

@@ -140,6 +140,18 @@ async function route(req) {
     if (taken.response) return taken.response;
     const params = new URLSearchParams(taken.raw);
     const result = await issuer.authorize(oauthFields(params));
+    if (result.html) {
+      return new Response(result.html, {
+        status: result.status || 200,
+        headers: {
+          'content-type': 'text/html; charset=utf-8',
+          'cache-control': 'no-store',
+          'referrer-policy': 'no-referrer',
+          'x-content-type-options': 'nosniff',
+          'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'"
+        }
+      });
+    }
     if (result.redirect) {
       return new Response(null, {
         status: 302,
