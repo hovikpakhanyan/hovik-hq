@@ -491,6 +491,38 @@ button.row { width: 100%; background: none; border: 0; border-bottom: 1px solid 
 .hot-meta { opacity: 0.6; font-size: 0.78em; margin-top: 2px; }
 #hot-panel h5 { margin: 10px 0 4px; }
 
+/* Keep workspace surfaces tucked away until picked from the dock. */
+.app.on { grid-template-columns: minmax(0, 1fr); grid-template-rows: 52px minmax(0, 1fr); }
+.app > .agents, .app > .chat, .app > .work { display: none; }
+.app > .stage { grid-column: 1; align-items: flex-start; --dock-rows: 44px; --dock-offset: calc(max(10px, var(--safe-bottom)) + var(--dock-rows) + 13px); }
+.stage .constellation, .stage.windows-open .constellation { height: calc(100% - var(--dock-offset)); padding: 0 10px; }
+.stage.window-visible .constellation, .stage.window-visible #core-field { visibility: hidden; }
+.hq-win[hidden] { display: none; }
+#workspace { bottom: var(--dock-offset); }
+.hq-win.is-max { bottom: 0; height: auto; background: var(--surface); }
+#win-dock { z-index: 8; width: min(780px, calc(100% - max(10px, var(--safe-left)) - max(10px, var(--safe-right)))); left: 50%; right: auto; transform: translateX(-50%); bottom: max(10px, var(--safe-bottom)); display: flex; flex-wrap: nowrap; padding: 0; }
+#win-dock-items { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.win-chip, #win-reset { min-height: 44px; min-width: 0; border: 1px solid #614d31; border-radius: 8px; background: #16130f; color: #e5cfab; font: 500 12px/1.1 system-ui, sans-serif; padding: 2px 5px; }
+.win-chip:hover, #win-reset:hover { background: #211b13; }
+.win-chip[aria-pressed="true"] { color: #fff1ce; border-color: #e0b761; background: #493415; }
+.win-chip:focus-visible, #win-reset:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+#win-reset { display: none; }
+@media (min-width: 1001px) {
+  .stage.windows-open #win-reset { display: inline-block; }
+}
+@media (max-width: 1000px) {
+  .app > .stage { --dock-rows: 93px; }
+  .stage .constellation, .stage.windows-open .constellation { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+  #win-dock-items { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .win-chip:last-child { grid-column: span 2; }
+  .hq-win-bar button[data-act="max"] { display: none; }
+}
+@media (max-width: 1000px) and (min-width: 620px) and (max-height: 520px) {
+  .app > .stage { --dock-rows: 44px; }
+  #win-dock-items { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .win-chip:last-child { grid-column: auto; }
+}
+
 /* Hot Prospects window readability: opaque body and windows paint above the launcher dock */
 .hq-win #hot-panel { background: #12100c; }
 #workspace { z-index: 7; }
@@ -543,19 +575,11 @@ button.row { width: 100%; background: none; border: 0; border-bottom: 1px solid 
   <main class="stage">
     <canvas id="core-field" width="640" height="640" aria-hidden="true"></canvas>
     <div id="workspace"></div>
-    <div id="win-dock" hidden>
+    <nav id="win-dock" aria-label="Workspace tabs">
       <div id="win-dock-items"></div>
       <button type="button" id="win-reset">Reset layout</button>
-    </div>
+    </nav>
     <div class="constellation" id="constellation">
-      <div class="orbit-row">
-      <button type="button" class="orbit" data-module="agents">Agents</button>
-      <button type="button" class="orbit" data-module="chat">Chat</button>
-      <button type="button" class="orbit" data-module="listings">Listings</button>
-      <button type="button" class="orbit" data-module="escrows">Pipeline</button>
-      <button type="button" class="orbit" data-module="tasks">Tasks</button>
-      <button type="button" class="orbit" data-module="markets">Markets</button>
-      </div>
       <button type="button" class="core" id="command-core" data-presence="idle" aria-pressed="false" aria-label="Command core. Activate to use this device microphone. Nothing is recorded.">
         <div class="core-inner">
           <div class="core-text">COMMAND<br><span>READY</span></div>
@@ -1313,7 +1337,7 @@ function closeDetail() { document.getElementById('detail-ovl').classList.remove(
 function openBook(tab) {
   if (tab) bookTab = tab;
   renderBook();
-  if (window.HQWindows) window.HQWindows.open('listings');
+  if (window.HQWindows) window.HQWindows.open('listings', bookTab === 'pipeline' ? 'pipeline' : 'listings');
 }
 async function loadDealRows() {
   if (dealsStorage === 'missing') return { rows: [], note: '' };
@@ -2160,12 +2184,10 @@ document.getElementById('research-back').addEventListener('click', closeResearch
 document.getElementById('research-ovl').addEventListener('click', e => { if (e.target.id === 'research-ovl') closeResearch(); });
 document.getElementById('module-back').addEventListener('click', closeModule);
 document.getElementById('module-pop').addEventListener('click', e => { if (e.target.id === 'module-pop') closeModule(); });
-document.querySelectorAll('.orbit').forEach(btn => btn.addEventListener('click', () => openModule(btn.dataset.module)));
 document.getElementById('book-tabs').addEventListener('click', (e) => {
   const btn = e.target.closest('[data-book-tab]');
   if (!btn) return;
-  bookTab = btn.dataset.bookTab;
-  renderBook();
+  openBook(btn.dataset.bookTab);
 });
 document.getElementById('book-rows').addEventListener('click', (e) => {
   const row = e.target.closest('[data-record]');
