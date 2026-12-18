@@ -207,7 +207,8 @@
     var form = Math.min(1, gatherAmount(time) * (1 - voice * 0.15) + voice * 0.9);
     var breathe = 1 + level * 0.06 + voice * 0.03;
     var stageMin = Math.min(w, h);
-    var R = Math.min(stageMin * 0.4, Math.max(anchor.core * 1.5, stageMin * 0.34));
+    // Keep the art proportional to its control, not to the whole screen.
+    var R = Math.min(stageMin * 0.30, anchor.core * 1.13);
     var nod = Math.sin(time * 0.2) * 0.08;
     var spin = time * 0.18;
     var slide = 1 - form;
