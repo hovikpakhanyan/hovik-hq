@@ -67,7 +67,9 @@
     items.innerHTML = '';
     var names = Object.keys(TITLES);
     bar.hidden = wins.size === 0;
-    document.querySelector('.stage').classList.toggle('windows-open', wins.size > 0);
+    var stage = document.querySelector('.stage');
+    stage.classList.toggle('windows-open', wins.size > 0);
+    stage.classList.toggle('window-visible', !!front());
     names.forEach(function (name) {
       var win = wins.get(name);
       var btn = document.createElement('button');
