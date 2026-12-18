@@ -1,4 +1,4 @@
-import { createIssuer } from '../../publisher/oauth.mjs';
+import { createIssuer, DCR_REDIRECTS } from '../../publisher/oauth.mjs';
 import { handleMcp } from '../../publisher/mcp.mjs';
 import { authorizeTransport, readWebBody } from '../../publisher/body.mjs';
 import { createPgStore } from '../../publisher/pg-store.mjs';
@@ -65,6 +65,19 @@ function page(html, status = 200) {
   return new Response(html, { status, headers: PAGE_HEADERS });
 }
 
+function consentResponse(html, status, redirectUri) {
+  // Chromium applies form-action to the redirect as well as the initial POST.
+  // Add only the exact, already validated Claude callback for this request.
+  const callback = DCR_REDIRECTS.includes(redirectUri) ? ` ${redirectUri}` : '';
+  return new Response(html, {
+    status,
+    headers: {
+      ...PAGE_HEADERS,
+      'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; form-action 'self'${callback}; base-uri 'none'; frame-ancestors 'none'`
+    }
+  });
+}
+
 const KEY_ERRORS = {
   rate_limited: 'Too many attempts. Wait ten minutes and try again.',
   access_denied: 'That owner code did not match.',
@@ -123,38 +136,20 @@ async function route(req) {
     const blocked = authorizeTransport(req.method, url.searchParams.has('bootstrap'));
     if (blocked) return json({ error: blocked.error }, blocked.status);
     if (req.method === 'GET') {
-      const view = await issuer.consent(oauthFields(url.searchParams));
+      const fields = oauthFields(url.searchParams);
+      const view = await issuer.consent(fields);
       if (view.error) return json({ error: view.error }, view.status || 400);
-      return new Response(view.html, {
-        status: 200,
-        headers: {
-          'content-type': 'text/html; charset=utf-8',
-          'cache-control': 'no-store',
-          'referrer-policy': 'no-referrer',
-          'x-content-type-options': 'nosniff',
-          'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'"
-        }
-      });
+      return consentResponse(view.html, 200, fields.redirect_uri);
     }
     const taken = await takeBody(req);
     if (taken.response) return taken.response;
-    const params = new URLSearchParams(taken.raw);
-    const result = await issuer.authorize(oauthFields(params));
-    if (result.html) {
-      return new Response(result.html, {
-        status: result.status || 200,
-        headers: {
-          'content-type': 'text/html; charset=utf-8',
-          'cache-control': 'no-store',
-          'referrer-policy': 'no-referrer',
-          'x-content-type-options': 'nosniff',
-          'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'"
-        }
-      });
-    }
+    const fields = oauthFields(new URLSearchParams(taken.raw));
+    const result = await issuer.authorize(fields);
+    if (result.html) return consentResponse(result.html, result.status || 200, fields.redirect_uri);
     if (result.redirect) {
       return new Response(null, {
-        status: 302,
+        // A 303 sends a GET to Claude, never the owner-code POST body.
+        status: DCR_REDIRECTS.includes(fields.redirect_uri) ? 303 : 302,
         headers: { location: result.redirect, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }
       });
     }

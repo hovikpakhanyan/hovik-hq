@@ -118,3 +118,64 @@ test('the key page refuses a cross-site post and a code in the query', async () 
   assert.equal(query.status, 400);
   assert.equal((await query.text()).includes('owner-bootstrap-secret'), false);
 });
+
+test('consent permits only the exact approved Claude callback', async () => {
+  const prior = process.env.HQ_OAUTH_REDIRECT_URIS;
+  const callbacks = ['https://claude.ai/api/mcp/auth_callback','https://claude.com/api/mcp/auth_callback'];
+  process.env.HQ_OAUTH_REDIRECT_URIS = [prior,...callbacks].join(',');
+  const sameOrigin = "form-action 'self'";
+  const policy = res => res.headers.get('content-security-policy').split(';').map(s => s.trim()).find(s=>s.startsWith('form-action'));
+  try {
+    for (const callback of callbacks) {
+      const url = new URL(authorizeUrl());
+      url.searchParams.set('redirect_uri',callback);
+      const res = await publisher(new Request(url));
+      assert.equal(res.status,200);
+      assert.equal(policy(res),`${sameOrigin} ${callback}`);
+      assert.equal(res.headers.get('referrer-policy'),'no-referrer');
+      assert.match(await res.text(),/action="\/oauth\/authorize"/);
+    }
+    for (const callback of ['https://claude.ai/another-path','https://claude.ai.example.com/api/mcp/auth_callback','https://claude.ai/api/mcp/auth_callback?different=1']) {
+      const url = new URL(authorizeUrl());
+      url.searchParams.set('redirect_uri',callback);
+      const res = await publisher(new Request(url));
+      assert.equal(res.status,400);
+      assert.equal((await res.json()).error,'invalid_redirect');
+    }
+    assert.equal(policy(await publisher(new Request(authorizeUrl()))),sameOrigin);
+    assert.equal(policy(await publisher(new Request('https://hq.hovikp.com/publisher/keys'))),sameOrigin);
+  } finally {
+    process.env.HQ_OAUTH_REDIRECT_URIS = prior;
+  }
+});
+
+test('Claude consent uses GET on the return trip, and retains the narrow policy after a wrong code', async (t) => {
+  const callback = 'https://claude.ai/api/mcp/auth_callback';
+  const client = 'hqc_test-registered-client';
+  let stored = false;
+  const {default:pg} = await import('pg');
+  t.mock.method(pg.Pool.prototype,'query',async (sql,args) => {
+    if (sql.includes('oauth_client_get')) {
+      assert.equal(args[0],client);
+      return {rows:[{client_id:client,client_name:'Claude',redirect_uris:[callback],scopes:['records.read','records.write']}]};
+    }
+    if (sql.includes('oauth_hit')) return {rows:[{ok:true}]};
+    if (sql.includes('owner_code_check')) return {rows:[{ok:false}]};
+    if (sql.includes('oauth_save_code')) {stored=true; return {rows:[]};}
+    assert.fail('unexpected query');
+  });
+  const post = bootstrap => publisher(new Request('https://hq.hovikp.com/oauth/authorize',{
+    method:'POST',body:new URLSearchParams({client_id:client,redirect_uri:callback,code_challenge:challenge,code_challenge_method:'S256',scope:'records.read records.write',state:'test-state',bootstrap})
+  }));
+  const denied=await post('wrong');
+  assert.equal(denied.status,401);
+  assert.equal(stored,false);
+  assert.match(denied.headers.get('content-security-policy'), /form-action 'self' https:\/\/claude\.ai\/api\/mcp\/auth_callback;/);
+  const accepted=await post('owner-bootstrap-secret');
+  assert.equal(accepted.status,303);
+  assert.equal(stored,true);
+  const loc=new URL(accepted.headers.get('location'));
+  assert.equal(loc.origin+loc.pathname,callback);
+  assert.deepEqual([...loc.searchParams.keys()],['code','state']);
+  assert.equal(loc.searchParams.get('state'),'test-state');
+});

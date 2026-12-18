@@ -23,7 +23,7 @@ const ALLOWED_SCOPES = ['research.publish', 'research.status.read'];
 const RECORDS_SCOPES = ['records.read', 'records.write'];
 const ALL_SCOPES = [...ALLOWED_SCOPES, ...RECORDS_SCOPES];
 // The only redirect URIs a dynamically registered client may hold.
-const DCR_REDIRECTS = ['https://claude.ai/api/mcp/auth_callback', 'https://claude.com/api/mcp/auth_callback'];
+export const DCR_REDIRECTS = Object.freeze(['https://claude.ai/api/mcp/auth_callback', 'https://claude.com/api/mcp/auth_callback']);
 const ACCESS_MS = 10 * 60 * 1000;
 const REFRESH_MS = 14 * 24 * 3600 * 1000;
 const CODE_MS = 60 * 1000;
