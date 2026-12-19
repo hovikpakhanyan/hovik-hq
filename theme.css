@@ -1,0 +1,49 @@
+/* Full Ivory palette for the existing Command Center layout. */
+:root[data-theme="ivory"] {
+  color-scheme: light;
+  --bg: #f7f3eb;
+  --surface: #fcf9f2;
+  --surface-2: #efe9dd;
+  --border: #e1d9cb;
+  --border-strong: #928779;
+  --text: #292725;
+  --text-dim: #514b44;
+  --text-muted: #635a50;
+  --cyan: #423a32;
+  --cyan-dim: #e9e0d2;
+  --gold: #423a32;
+  --green: #34604d;
+  --blue: #365d81;
+  --red: #893e4d;
+  --window-bar: #f0eadf;
+  --chip: #faf6ee;
+  --chosen-text: #2b2621;
+  --stage-glow: #e8ddcc;
+  --shade: rgba(54, 45, 34, 0.14);
+  --orb-ramp: #7b7268 #877b6d #a1978a #8f8273 #776d61 #6d6257 #544c44 #63594e;
+  --orb-detail: 91, 81, 71;
+  --orb-core: 245, 231, 211;
+  --orb-composite: source-over;
+}
+:root[data-theme] :is(#boot, #login, .hq-page, #page-agents .page-stage) { background: var(--bg); }
+:root[data-theme] :is(.bootttl, .live-px, .plan-doc h2, .metric-card .metric, .bot-panel h2, .bot-copy h3, .detail-card h3) { color: var(--text); }
+:root[data-theme] .stage::before { background: radial-gradient(ellipse at 50% 42%, var(--stage-glow), transparent 59%); }
+:root[data-theme] .core-text { color: var(--text); background: var(--surface); box-shadow: 0 0 16px var(--shade); border: 1px solid var(--border-strong); border-radius: 8px; text-shadow: none; padding: 6px 8px 5px; }
+:root[data-theme] .core-text span { text-shadow: none; animation: none; }
+:root[data-theme] .hq-win { background: var(--surface); border-color: var(--border-strong); box-shadow: 0 9px 28px var(--shade); }
+:root[data-theme] .hq-win-bar { background: var(--window-bar); }
+:root[data-theme] :is(.hq-win-bar button[data-act], .login-box input:focus, .login-box button, .skip, .page-back, .text-btn, .seg button, .chat-bar button, .chat-bar input:focus, #open-research, #module-back, #research-back, #presence-mic) { border-color: var(--border-strong); }
+:root[data-theme] .win-chip, :root[data-theme] #win-reset { background: var(--chip); border-color: var(--border-strong); color: var(--text); }
+:root[data-theme] .win-chip:hover, :root[data-theme] #win-reset:hover { background: var(--surface-2); }
+:root[data-theme] :is(.win-chip[aria-pressed="true"], .seg button[aria-pressed="true"]) { background: var(--cyan-dim); border-color: var(--cyan); color: var(--chosen-text); }
+:root[data-theme] :is(.complete-btn, .pill.active) { color: var(--green); border-color: color-mix(in srgb, var(--green) 68%, var(--surface)); }
+:root[data-theme] .pill.high { color: var(--red); border-color: color-mix(in srgb, var(--red) 60%, var(--surface)); }
+:root[data-theme] :is(.pill.stale, .reactor i, .reactor i:nth-child(2), .reactor i:nth-child(3), .chat-log .msg.user) { border-color: var(--border-strong); }
+:root[data-theme] .track-item::before, :root[data-theme] :is(.station i, .reactor b) { background: var(--cyan); box-shadow: 0 0 10px var(--stage-glow); }
+:root[data-theme] :is(.feed, .orb-caption) { color: var(--text-dim); }
+:root[data-theme] :is(.track-item, .live-row, .live-edit-row, .hot-row) { border-color: var(--border); }
+:root[data-theme] :is(.mkt-zone, .chart-frame, .alloc-banner, .mkt-block, .hud-entry, .metric-card, .station, .lane-list, .bot-card, .bot-panel, .hq-win #hot-panel) { background: var(--surface); border-color: var(--border-strong); box-shadow: none; }
+:root[data-theme] .mkt-block::before { background: linear-gradient(var(--cyan), transparent); }
+:root[data-theme] .chart-frame::before, :root[data-theme] .chart-frame::after { border-color: var(--border-strong); }
+:root[data-theme] :is(.hq-win-body, .page-body) { scrollbar-color: var(--border-strong) var(--surface); }
+:root[data-theme] .hq-win-resize { background: linear-gradient(135deg, transparent 50%, var(--border-strong) 50%); }
