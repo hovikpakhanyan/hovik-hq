@@ -11,6 +11,17 @@
   var hiddenPause = false;
   var batteryPause = false;
   var particlesOn = false;
+  var orbStyle = getComputedStyle(document.documentElement);
+  var orbRamp = orbStyle.getPropertyValue('--orb-ramp').trim();
+  var orbBlend = orbStyle.getPropertyValue('--orb-composite').trim() || 'lighter';
+  var orbDetail = orbStyle.getPropertyValue('--orb-detail').trim();
+  var orbCore = orbStyle.getPropertyValue('--orb-core').trim();
+  var orbSwatches = orbRamp && orbRamp.split(/\s+/).map(function (hex, i) {
+    var n = parseInt(hex.slice(1), 16);
+    return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + (0.35 + i * 0.074) + ')';
+  });
+  function tint(rgb, baseline, alpha) { return 'rgba(' + (rgb || baseline) + ',' + alpha + ')'; }
+
 
   function setState(next, note) {
     state = next;
@@ -236,8 +247,8 @@
         bins[bin].push(ax.x, ax.y, q.x, q.y);
       }
     }
-    ctx.globalCompositeOperation = 'lighter';
-    var colors = [
+    ctx.globalCompositeOperation = orbBlend;
+    var colors = orbSwatches || [
       'rgba(150, 42, 0, 0.55)',
       'rgba(185, 55, 0, 0.6)',
       'rgba(215, 75, 0, 0.68)',
@@ -283,9 +294,9 @@
         ctx.lineTo(sideC.x, sideC.y);
         ctx.lineTo(sideD.x, sideD.y);
         ctx.closePath();
-        ctx.fillStyle = 'rgba(255, 150, 20, ' + ((form - 0.45) * 0.28) + ')';
+        ctx.fillStyle = tint(orbDetail, '255, 150, 20', (form - 0.45) * 0.28);
         ctx.fill();
-        ctx.strokeStyle = 'rgba(255, 186, 40, 0.7)';
+        ctx.strokeStyle = tint(orbDetail, '255, 186, 40', 0.7);
         ctx.stroke();
         ctx.beginPath();
         for (rung = 1; rung < 4; rung++) {
@@ -307,12 +318,13 @@
     glowCtx.clearRect(0, 0, gw, gh);
     glowCtx.drawImage(ctx.canvas, 0, 0, gw, gh);
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalCompositeOperation = orbBlend;
+    if (orbRamp) ctx.globalAlpha = 0.26;
     ctx.filter = 'blur(' + Math.max(8, Math.round(R * 0.045)) + 'px)';
     ctx.drawImage(glowCanvas, 0, 0, w, h);
     ctx.filter = 'none';
     ctx.restore();
-    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalCompositeOperation = orbBlend;
     ctx.lineWidth = 1.05;
     for (bin = 0; bin < 3; bin++) {
       var far = bins[bin];
@@ -325,7 +337,7 @@
       ctx.strokeStyle = colors[bin];
       ctx.stroke();
     }
-    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalCompositeOperation = orbBlend;
     ctx.lineWidth = 5;
     var arcs = [
       { ax: 0.55, ay: 0.15, r: 0.62, spin: -0.16, a0: 0.3, a1: 4.6 },
@@ -341,17 +353,17 @@
         var pr = project(pt, time * arc.spin, nod, breathe, cx, cy, R);
         if (s === 0) ctx.moveTo(pr.x, pr.y); else ctx.lineTo(pr.x, pr.y);
       }
-      ctx.strokeStyle = 'rgba(255, 196, 60, ' + (0.35 + form * 0.45) + ')';
+      ctx.strokeStyle = tint(orbDetail, '255, 196, 60', 0.35 + form * 0.45);
       ctx.stroke();
     }
     ctx.globalCompositeOperation = 'source-over';
     var nx = cx - R * 0.02, ny = cy - R * 0.015;
     var coreR = R * (0.075 + voice * 0.015);
     var nucleus = ctx.createRadialGradient(nx, ny, coreR * 0.2, nx, ny, coreR);
-    nucleus.addColorStop(0, 'rgba(255, 255, 245, 0.98)');
-    nucleus.addColorStop(0.35, 'rgba(255, 210, 90, 0.85)');
-    nucleus.addColorStop(0.7, 'rgba(255, 140, 20, 0.35)');
-    nucleus.addColorStop(1, 'rgba(120, 50, 0, 0)');
+    nucleus.addColorStop(0, tint(orbCore, '255, 255, 245', 0.98));
+    nucleus.addColorStop(0.35, tint(orbCore, '255, 210, 90', 0.85));
+    nucleus.addColorStop(0.7, tint(orbDetail, '255, 140, 20', 0.35));
+    nucleus.addColorStop(1, tint(orbDetail, '120, 50, 0', 0));
     ctx.fillStyle = nucleus;
     ctx.beginPath();
     ctx.ellipse(nx, ny, coreR, coreR * 0.78, -0.35, 0, 6.283185);
