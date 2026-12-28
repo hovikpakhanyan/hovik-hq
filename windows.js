@@ -1,9 +1,10 @@
 (function (root) {
   var TITLES = { agents: 'Agents', chat: 'Chat', listings: 'Listings', tasks: 'Tasks', markets: 'Markets', hot: 'Hot Prospects' };
-  var TABS = { agents: 'Agents', chat: 'Chat', tasks: 'Tasks', listings: 'Listings', pipeline: 'Pipeline', markets: 'Markets', hot: 'Hot Prospects' };
+  var TABS = { agents: 'Agents', chat: 'Chat', tasks: 'Tasks', listings: 'Listings', markets: 'Markets', hot: 'Hot Prospects' };
   var homes = new Map();
   var wins = new Map();
   var zTop = 1;
+  var opened = 0;
   var owner = '';
   var writing = true;
 
@@ -24,6 +25,7 @@
     if (!writing || !keyName()) return;
     var layout = read();
     wins.forEach(function (win, name) {
+      if (win.tiled) return;
       layout[name] = { x: win.x, y: win.y, w: win.w, h: win.h, min: win.min, max: win.max };
     });
     localStorage.setItem(keyName(), JSON.stringify(layout));
@@ -69,7 +71,8 @@
     stage.classList.toggle('windows-open', wins.size > 0);
     stage.classList.toggle('window-visible', !!current);
     items.querySelectorAll('[data-tab]').forEach(function (btn) {
-      btn.setAttribute('aria-pressed', current && current.tab === btn.dataset.tab ? 'true' : 'false');
+      var win = wins.get(btn.dataset.tab);
+      btn.setAttribute('aria-pressed', win && !win.min ? 'true' : 'false');
     });
   }
   function focusTab(name) {
@@ -78,20 +81,69 @@
   }
   function minimize(win) {
     win.min = true;
+    win.content.dispatchEvent(new Event('hq-closed'));
     place(win);
+    arrange();
     dock();
     write();
     focusTab(win.tab);
   }
+  function visible() {
+    return Array.from(wins.values()).filter(function (win) { return !win.min; })
+      .sort(function (a, b) { return a.opened - b.opened; });
+  }
+  // One window keeps its own place. Several sit side by side on a computer
+  // and top and bottom on a phone.
+  function arrange() {
+    var list = visible();
+    var n = list.length;
+    list.forEach(function (win, i) {
+      win.el.classList.toggle('split-top', phone() && n === 2 && i === 0);
+      win.el.classList.toggle('split-bottom', phone() && n === 2 && i === 1);
+    });
+    if (phone() || !n) { list.forEach(place); return; }
+    if (n === 1) {
+      var only = list[0];
+      if (only.tiled) {
+        var saved = read()[only.key] || {};
+        ['x', 'y', 'w', 'h'].forEach(function (k) { only[k] = Number.isFinite(saved[k]) ? saved[k] : only.base[k]; });
+        only.max = saved.max === undefined ? only.base.max : !!saved.max;
+        only.tiled = false;
+        clamp(only);
+      }
+      place(only);
+      return;
+    }
+    var b = box();
+    var side = 32, top = 12, gap = 10;
+    var cols = n <= 3 ? n : Math.ceil(n / 2);
+    var rows = n <= 3 ? 1 : 2;
+    var width = Math.floor((b.w - side * 2 - gap * (cols - 1)) / cols);
+    var height = Math.floor((b.h - top * 2 - gap * (rows - 1)) / rows);
+    list.forEach(function (win, i) {
+      win.tiled = true;
+      win.max = false;
+      win.w = width;
+      win.h = height;
+      win.x = side + (i % cols) * (width + gap);
+      win.y = top + Math.floor(i / cols) * (height + gap);
+      place(win);
+    });
+  }
   function focus(name) {
     var win = wins.get(name);
     if (!win) return;
-    wins.forEach(function (other) {
-      if (other !== win && !other.min) { other.min = true; place(other); }
-    });
+    var changed = win.min || !win.shown;
+    if (changed) win.opened = ++opened;
+    win.shown = true;
     win.min = false;
     win.z = ++zTop;
+    // A phone fits two at a time, so the oldest one steps aside.
+    if (phone()) {
+      visible().slice(0, -2).forEach(function (old) { old.min = true; place(old); });
+    }
     place(win);
+    if (changed) arrange();
     dock();
     write();
     var title = win.el.querySelector('.hq-win-title');
@@ -134,9 +186,13 @@
       h: Number.isFinite(saved.h) ? saved.h : Math.max(220, b.h - 32),
       min: false,
       max: phone() ? true : !!saved.max,
-      z: ++zTop
+      z: ++zTop,
+      opened: 0,
+      shown: false,
+      tiled: false
     };
     clamp(win);
+    win.base = { x: win.x, y: win.y, w: win.w, h: win.h, max: win.max };
     wins.set(name, win);
     wire(win);
     focus(name);
@@ -147,6 +203,7 @@
     if (!win) return;
     var home = homes.get(win.content);
     win.content.classList.remove('in-window');
+    win.content.dispatchEvent(new Event('hq-closed'));
     if (home && home.parent) {
       if (home.next && home.next.parentNode === home.parent) home.parent.insertBefore(win.content, home.next);
       else home.parent.appendChild(win.content);
@@ -154,6 +211,7 @@
     var hadFocus = win.el.contains(document.activeElement);
     win.el.remove();
     wins.delete(name);
+    arrange();
     dock();
     write();
     if (hadFocus) focusTab(win.tab);
@@ -165,12 +223,17 @@
   }
   function wire(win) {
     var bar = win.el.querySelector('.hq-win-bar');
+    win.el.addEventListener('pointerdown', function () {
+      win.z = ++zTop;
+      win.el.style.zIndex = String(20 + win.z);
+    }, true);
     bar.addEventListener('pointerdown', function (e) {
       if (e.button !== undefined && e.button !== 0) return;
       win.z = ++zTop;
       place(win);
       if (e.target.closest('button') && !e.target.classList.contains('hq-win-title')) return;
       if (phone() || win.max) return;
+      win.tiled = false;
       var b = box();
       var drag = { x: e.clientX - b.left - win.x, y: e.clientY - b.top - win.y };
       bar.setPointerCapture(e.pointerId);
@@ -204,6 +267,7 @@
       if (phone() || win.max) return;
       e.preventDefault();
       e.stopPropagation();
+      win.tiled = false;
       var b = box();
       var start = { x: e.clientX, y: e.clientY, w: win.w, h: win.h };
       handle.setPointerCapture(e.pointerId);
@@ -238,6 +302,23 @@
     Array.from(wins.keys()).forEach(close);
     writing = true;
   }
+  // A tap on empty command home closes whatever is open. Controls keep their own job,
+  // and a drag that starts inside a window never counts.
+  function bindClickAway() {
+    var app = document.getElementById('app');
+    if (!app) return;
+    var keep = '.hq-win, #win-dock, button, a, input, select, textarea, label, summary, [onclick]';
+    var startedAway = false;
+    function away(target) { return !!target && !!target.closest && !target.closest(keep); }
+    app.addEventListener('pointerdown', function (e) {
+      startedAway = e.button === 0 && away(e.target);
+    }, true);
+    app.addEventListener('click', function (e) {
+      var closing = startedAway && away(e.target);
+      startedAway = false;
+      if (closing) visible().forEach(function (win) { close(win.key); });
+    }, true);
+  }
   function bootLaunchers() {
     var items = document.getElementById('win-dock-items');
     Object.keys(TABS).forEach(function (name) {
@@ -247,9 +328,9 @@
       btn.textContent = TABS[name];
       btn.dataset.tab = name;
       btn.addEventListener('click', function () {
-        var current = front();
-        if (current && current.tab === name) { minimize(current); return; }
-        if (name === 'pipeline' || name === 'listings') root.openBook(name);
+        var win = wins.get(name);
+        if (win && !win.min) { minimize(win); return; }
+        if (name === 'listings') root.openBook(name);
         else open(name);
       });
       items.appendChild(btn);
@@ -257,8 +338,12 @@
     dock();
     var resetBtn = document.getElementById('win-reset');
     if (resetBtn) resetBtn.addEventListener('click', reset);
+    bindClickAway();
     window.addEventListener('resize', function () {
-      wins.forEach(function (win) { clamp(win); place(win); });
+      if (phone()) visible().slice(0, -2).forEach(function (old) { old.min = true; });
+      wins.forEach(function (win) { if (!win.tiled) clamp(win); place(win); });
+      arrange();
+      dock();
     });
   }
   root.HQWindows = {

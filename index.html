@@ -301,6 +301,8 @@ button.row { width: 100%; background: none; border: 0; border-bottom: 1px solid 
 .task-row { gap: 8px; align-items: center; }
 .task-main { flex: 1 1 140px; min-width: 0; min-height: 44px; text-align: left; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 4px 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .task-form, .task-editor { display: grid; gap: 8px; margin-top: 8px; }
+.task-form[hidden], .task-editor[hidden], #task-new[hidden] { display: none; }
+#task-new { width: 100%; min-height: 44px; margin-top: 8px; }
 .field { display: grid; gap: 4px; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); min-width: 0; }
 .field input, .field select, .field textarea, .task-form input, .task-editor textarea {
   width: 100%; min-width: 0; min-height: 44px; text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--text);
@@ -501,7 +503,7 @@ button.row { width: 100%; background: none; border: 0; border-bottom: 1px solid 
 #workspace { bottom: var(--dock-offset); }
 .hq-win.is-max { bottom: 0; height: auto; background: var(--surface); }
 #win-dock { z-index: 8; width: min(780px, calc(100% - max(10px, var(--safe-left)) - max(10px, var(--safe-right)))); left: 50%; right: auto; transform: translateX(-50%); bottom: max(10px, var(--safe-bottom)); display: flex; flex-wrap: nowrap; padding: 0; }
-#win-dock-items { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+#win-dock-items { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; }
 .win-chip, #win-reset { min-height: 44px; min-width: 0; border: 1px solid #614d31; border-radius: 8px; background: #16130f; color: #e5cfab; font: 500 12px/1.1 system-ui, sans-serif; padding: 2px 5px; }
 .win-chip:hover, #win-reset:hover { background: #211b13; }
 .win-chip[aria-pressed="true"] { color: #fff1ce; border-color: #e0b761; background: #493415; }
@@ -513,14 +515,14 @@ button.row { width: 100%; background: none; border: 0; border-bottom: 1px solid 
 @media (max-width: 1000px) {
   .app > .stage { --dock-rows: 93px; }
   .stage .constellation, .stage.windows-open .constellation { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
-  #win-dock-items { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .win-chip:last-child { grid-column: span 2; }
+  #win-dock-items { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .hq-win.is-max.split-top { bottom: calc(50% + 4px); }
+  .hq-win.is-max.split-bottom { top: calc(50% + 4px); }
   .hq-win-bar button[data-act="max"] { display: none; }
 }
 @media (max-width: 1000px) and (min-width: 620px) and (max-height: 520px) {
   .app > .stage { --dock-rows: 44px; }
-  #win-dock-items { grid-template-columns: repeat(7, minmax(0, 1fr)); }
-  .win-chip:last-child { grid-column: auto; }
+  #win-dock-items { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
 
 /* Hot Prospects window readability: opaque body and windows paint above the launcher dock */
@@ -619,6 +621,16 @@ button.row { width: 100%; background: none; border: 0; border-bottom: 1px solid 
         <button type="button" data-task-tab="open" aria-pressed="true">Open</button>
         <button type="button" data-task-tab="done" aria-pressed="false">Done</button>
       </div>
+      <button type="button" class="text-btn" id="task-new" aria-controls="task-add" aria-expanded="false">New task</button>
+      <div class="task-form" id="task-add" hidden>
+        <label class="field">Title <input id="task-add-title" maxlength="180" placeholder="Title" autocomplete="off"></label>
+        <label class="field">Priority <input id="task-add-priority" maxlength="40" list="priority-list" placeholder="Optional" autocomplete="off"></label>
+        <label class="field">Details <textarea id="task-add-note" maxlength="4000" placeholder="Optional"></textarea></label>
+        <div class="task-actions">
+          <button type="button" class="text-btn" id="task-add-btn">Add task</button>
+          <button type="button" class="text-btn" id="task-add-cancel">Cancel</button>
+        </div>
+      </div>
       <p class="save-note" id="task-save-note"></p>
       <div id="tasks-rows"></div>
       <div class="task-editor" id="task-editor" hidden>
@@ -630,12 +642,6 @@ button.row { width: 100%; background: none; border: 0; border-bottom: 1px solid 
           <button type="button" class="text-btn" id="task-cancel">Close</button>
         </div>
         <input type="hidden" id="task-edit-id" value="">
-      </div>
-      <div class="task-form" id="task-add">
-        <label class="field">New task <input id="task-add-title" maxlength="180" placeholder="Title" autocomplete="off"></label>
-        <label class="field">Priority <input id="task-add-priority" maxlength="40" list="priority-list" placeholder="Optional" autocomplete="off"></label>
-        <label class="field">Details <textarea id="task-add-note" maxlength="4000" placeholder="Optional"></textarea></label>
-        <button type="button" class="text-btn" id="task-add-btn">Add task</button>
       </div>
       <datalist id="priority-list">
         <option value="High"></option>
@@ -1175,6 +1181,7 @@ function openTaskEditor(id) {
   document.getElementById('task-edit-title').value = item.subject;
   document.getElementById('task-edit-priority').value = item.priority;
   document.getElementById('task-edit-note').value = item.note;
+  showTaskAdd(false);
   const editor = document.getElementById('task-editor');
   editor.hidden = false;
   document.getElementById('task-edit-note').focus();
@@ -1190,6 +1197,18 @@ function saveTaskEditor() {
   item.note = document.getElementById('task-edit-note').value.slice(0, 4000);
   rememberTask(item);
   persistTask(taskItems.find(row => row.id === id) || item);
+  document.getElementById('task-editor').hidden = true;
+}
+// The entry fields stay out of the way until they are asked for.
+function showTaskAdd(on) {
+  document.getElementById('task-add').hidden = !on;
+  const opener = document.getElementById('task-new');
+  opener.hidden = on;
+  opener.setAttribute('aria-expanded', on ? 'true' : 'false');
+  if (on) {
+    document.getElementById('task-editor').hidden = true;
+    document.getElementById('task-add-title').focus();
+  }
 }
 function addTask() {
   const subject = document.getElementById('task-add-title').value.trim();
@@ -1207,6 +1226,7 @@ function addTask() {
   document.getElementById('task-add-priority').value = '';
   document.getElementById('task-add-note').value = '';
   taskTab = 'open';
+  showTaskAdd(false);
   rememberTask(item);
   persistTask(item);
 }
@@ -1285,8 +1305,6 @@ function renderBook() {
   const label = bookTab === 'pipeline' ? 'Pipeline' : bookTab === 'escrows' ? 'Escrows' : 'Listings';
   const heading = document.getElementById('book-heading');
   if (heading) heading.textContent = label;
-  const title = document.querySelector('.hq-win[data-module="listings"] .hq-win-title');
-  if (title) title.textContent = label;
   const list = deskView.tabs[bookTab] || [];
   const count = document.getElementById('book-count');
   if (count) count.textContent = String(list.length);
@@ -2221,6 +2239,12 @@ document.getElementById('tasks-rows').addEventListener('click', (e) => {
 document.getElementById('task-save').addEventListener('click', saveTaskEditor);
 document.getElementById('task-cancel').addEventListener('click', () => { document.getElementById('task-editor').hidden = true; });
 document.getElementById('task-add-btn').addEventListener('click', addTask);
+document.getElementById('task-new').addEventListener('click', () => showTaskAdd(true));
+document.getElementById('task-add-cancel').addEventListener('click', () => showTaskAdd(false));
+document.getElementById('tasks-panel').addEventListener('hq-closed', () => {
+  showTaskAdd(false);
+  document.getElementById('task-editor').hidden = true;
+});
 document.getElementById('task-add-title').addEventListener('keydown', (e) => { if (e.key === 'Enter') addTask(); });
 document.getElementById('open-book-page').addEventListener('click', (e) => { e.stopPropagation(); openBookPage(); });
 document.getElementById('open-agents-page').addEventListener('click', () => openAgentsPage());
